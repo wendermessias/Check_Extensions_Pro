@@ -1,253 +1,419 @@
+import base64
 import io
+import math
 import os
-import uuid
+import re
+import tempfile
+from pathlib import Path
 
 import imageio
 import pyzipper
 import streamlit as st
 from moviepy.video.io.VideoFileClip import VideoFileClip
-from PIL import Image
+from PIL import Image, ImageOps, UnidentifiedImageError
 
-# --------------------------
-# CONFIGURAÇÃO GLOBAL
-# --------------------------
-st.set_page_config(
-    page_title="Multi-Tool Pro Ultra",
-    page_icon="🛠️",
-    layout="wide"
-)
 
-# --------------------------
-# FUNÇÕES DE APOIO: IMAGENS
-# --------------------------
+st.set_page_config(page_title="Multi-Tool Pro Ultra", page_icon="🛠️", layout="wide")
+
+DIR_TEMP = tempfile.gettempdir()
+PASTA_PROJETO = Path(__file__).resolve().parent
+ARQUIVO_ASSINATURA = PASTA_PROJETO / "assinatura padrao" / "assinatura-messias-dev.svg"
+FORMATOS_IMAGEM = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"]
+FORMATOS_SAIDA = {
+    "JPG / JPEG": ("JPEG", "jpg"),
+    "PNG": ("PNG", "png"),
+    "WebP": ("WEBP", "webp"),
+    "BMP": ("BMP", "bmp"),
+    "TIFF": ("TIFF", "tiff"),
+    "GIF": ("GIF", "gif"),
+    "PDF (documento)": ("PDF", "pdf"),
+}
+EXTENSOES_VIDEO = ["avi", "mkv", "mov", "wmv", "flv", "webm", "mp4", "mpeg4"]
+
+
+def nome_seguro(nome, fallback="arquivo"):
+    """Retorna um nome simples, sem diretórios ou caracteres de controle."""
+    nome = str(nome or "").replace("\\", "/").split("/")[-1]
+    nome = re.sub(r"[\x00-\x1f<>:\"|?*]", "_", nome).strip(" .")
+    return nome or fallback
+
+
+def exibir_assinatura():
+    if not ARQUIVO_ASSINATURA.is_file():
+        st.sidebar.caption("Assinatura visual não encontrada.")
+        return
+
+    assinatura = base64.b64encode(ARQUIVO_ASSINATURA.read_bytes()).decode("ascii")
+    st.sidebar.markdown(
+        f"""
+        <div style="padding: 0.8rem 0 0.4rem; text-align: center;">
+          <img
+            src="data:image/svg+xml;base64,{assinatura}"
+            alt="Assinatura Messias.Dev"
+            style="display: block; width: 100%; max-width: 250px; height: auto; margin: 0 auto;"
+          >
+          <p style="margin: 0.4rem 0 0.2rem; color: var(--text-color); font-size: 0.85rem;">
+            Código, proteção e confiança.
+          </p>
+          <a href="mailto:wendermessias.dev@gmail.com" style="color: #ffad0a; font-size: 0.85rem;">
+            wendermessias.dev@gmail.com
+          </a>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def nome_unico_zip(nome, nomes_usados):
+    nome = nome_seguro(nome)
+    raiz, extensao = os.path.splitext(nome)
+    candidato = nome
+    contador = 2
+    while candidato.casefold() in nomes_usados:
+        candidato = f"{raiz}_{contador}{extensao}"
+        contador += 1
+    nomes_usados.add(candidato.casefold())
+    return candidato
+
+
+def caminho_temporario(sufixo):
+    arquivo = tempfile.NamedTemporaryFile(
+        prefix="check_extensions_", suffix=sufixo, dir=DIR_TEMP, delete=False
+    )
+    arquivo.close()
+    return arquivo.name
+
+
+def remover_temporarios(*caminhos):
+    for caminho in caminhos:
+        if caminho and os.path.exists(caminho):
+            try:
+                os.remove(caminho)
+            except OSError:
+                st.warning("Não foi possível remover um arquivo temporário; verifique a pasta temporária do sistema.")
+
+
 def imagem_valida(arquivo_bytes):
     try:
-        img = Image.open(arquivo_bytes)
-        img.verify()
+        arquivo_bytes.seek(0)
+        with Image.open(arquivo_bytes) as img:
+            img.verify()
         arquivo_bytes.seek(0)
         return True
-    except Exception:
+    except (UnidentifiedImageError, OSError, ValueError):
+        arquivo_bytes.seek(0)
         return False
 
-def eh_formato_jpg(nome_arquivo):
-    ext = os.path.splitext(nome_arquivo)[1].lower()
-    return ext in ('.jpg', '.jpeg')
 
-def processar_imagem_unica(arquivo):
+def abrir_imagem_corrigida(arquivo):
     arquivo.seek(0)
-    if eh_formato_jpg(arquivo.name):
-        st.info(f"✅ {arquivo.name} já é JPG — mantendo original.")
+    if not imagem_valida(arquivo):
+        raise ValueError(f"O arquivo '{nome_seguro(arquivo.name)}' não é uma imagem válida ou está danificado.")
+    arquivo.seek(0)
+    try:
+        with Image.open(arquivo) as imagem:
+            formato = imagem.format
+            dpi = imagem.info.get("dpi")
+            quadros = getattr(imagem, "n_frames", 1)
+            imagem = ImageOps.exif_transpose(imagem)
+            copia = imagem.copy()
+            copia.load()
+            return formato, dpi, quadros, copia
+    except (UnidentifiedImageError, OSError, ValueError) as erro:
+        raise ValueError(f"Não foi possível ler '{nome_seguro(arquivo.name)}': {erro}") from erro
+
+
+def imagem_para_rgb(imagem):
+    """Converte para RGB e coloca transparência sobre fundo branco."""
+    if imagem.mode in ("RGBA", "LA") or "transparency" in imagem.info:
+        imagem_rgba = imagem.convert("RGBA")
+        fundo = Image.new("RGB", imagem.size, "white")
+        fundo.paste(imagem_rgba, mask=imagem_rgba.getchannel("A"))
+        imagem_rgba.close()
+        return fundo
+    return imagem.convert("RGB")
+
+
+def converter_imagem(arquivo, formato_saida):
+    formato_origem, dpi, _, imagem = abrir_imagem_corrigida(arquivo)
+    if formato_origem == formato_saida:
         arquivo.seek(0)
-        return arquivo.read()
-    
-    img = Image.open(arquivo)
-    dpi = img.info.get('dpi')
-    img_convertida = img.convert("RGB")
+        dados = arquivo.read()
+        imagem.close()
+        return dados
+
     buffer_img = io.BytesIO()
-    img_convertida.save(
-        buffer_img,
-        format="JPEG",
-        quality=100,
-        subsampling=0,
-        optimize=True,
-        dpi=dpi if dpi else (72, 72)
-    )
+    imagem_convertida = imagem
+    try:
+        opcoes = {"dpi": dpi if dpi else (72, 72)}
+        if formato_saida in ("JPEG", "BMP"):
+            imagem_convertida = imagem_para_rgb(imagem)
+        if formato_saida == "JPEG":
+            opcoes.update(quality=100, subsampling=0, optimize=True)
+        elif formato_saida == "WEBP":
+            opcoes.update(quality=100, lossless=True, method=6)
+        imagem_convertida.save(buffer_img, format=formato_saida, **opcoes)
+    finally:
+        if imagem_convertida is not imagem:
+            imagem_convertida.close()
+        imagem.close()
     return buffer_img.getvalue()
 
-def processar_zip_imagens(arquivos_carregados, senha):
+
+def detectar_formato_imagem(arquivo):
+    formato, _, quadros, imagem = abrir_imagem_corrigida(arquivo)
+    imagem.close()
+    return formato, quadros
+
+
+def processar_zip_imagens(arquivos_carregados, senha, formato_saida):
     buffer_zip = io.BytesIO()
     total = len(arquivos_carregados)
     barra = st.progress(0)
+    nomes_usados = set()
+    processadas = 0
     with pyzipper.AESZipFile(
-            buffer_zip, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES
+        buffer_zip,
+        "w",
+        compression=pyzipper.ZIP_DEFLATED,
+        encryption=pyzipper.WZ_AES,
     ) as zipf:
         zipf.setpassword(senha.encode("utf-8"))
         for i, arquivo in enumerate(arquivos_carregados):
-            if imagem_valida(arquivo):
-                dados_jpg = processar_imagem_unica(arquivo)
-                novo_nome = os.path.splitext(arquivo.name)[0] + ".jpg"
-                zipf.writestr(novo_nome, dados_jpg)
+            dados_imagem = converter_imagem(arquivo, formato_saida)
+            base = os.path.splitext(nome_seguro(arquivo.name))[0] + f".{FORMATOS_SAIDA[formato_saida][1]}"
+            zipf.writestr(nome_unico_zip(base, nomes_usados), dados_imagem)
+            processadas += 1
             barra.progress((i + 1) / total)
+    if not processadas:
+        raise ValueError("Nenhuma imagem válida foi encontrada para colocar no ZIP.")
     return buffer_zip.getvalue()
+
 
 def processar_pdf(arquivos_carregados):
     lista_imagens = []
     for arquivo in arquivos_carregados:
         if imagem_valida(arquivo):
-            arquivo.seek(0)
-            img = Image.open(arquivo)
-            lista_imagens.append(img.convert("RGB"))
-    if lista_imagens:
-        buffer_pdf = io.BytesIO()
-        lista_imagens[0].save(
-            buffer_pdf, format="PDF", save_all=True, append_images=lista_imagens[1:], resolution=100.0
+            _, _, _, imagem = abrir_imagem_corrigida(arquivo)
+            lista_imagens.append(imagem_para_rgb(imagem))
+            imagem.close()
+    if not lista_imagens:
+        raise ValueError("Nenhuma imagem válida foi encontrada para criar o PDF.")
+
+    buffer_pdf = io.BytesIO()
+    primeira, *demais = lista_imagens
+    try:
+        primeira.save(
+            buffer_pdf,
+            format="PDF",
+            save_all=True,
+            append_images=demais,
+            resolution=100.0,
         )
         return buffer_pdf.getvalue()
-    return None
-
-# --------------------------
-# FUNÇÕES DE APOIO: VÍDEOS — CORRIGIDAS
-# --------------------------
-def processar_video_unico(arquivo_video):
-    id_unico = str(uuid.uuid4())[:8]
-    temp_in = f"temp_vid_in_{id_unico}.tmp"
-    temp_out = f"temp_vid_out_{id_unico}.mp4"
-    
-    try:
-        with open(temp_in, "wb") as f:
-            f.write(arquivo_video.getbuffer())
-        
-        with VideoFileClip(temp_in) as clip:
-            clip.write_videofile(
-                temp_out,
-                codec="libx264",
-                audio_codec="aac",
-                logger=None
-            )
-        
-        with open(temp_out, "rb") as f:
-            return f.read()
     finally:
-        for arq in [temp_in, temp_out]:
-            if os.path.exists(arq):
-                try: os.remove(arq)
-                except: pass
+        for imagem in lista_imagens:
+            imagem.close()
+
+
+def converter_video_para_arquivo(arquivo_video, caminho_saida):
+    extensao = os.path.splitext(nome_seguro(arquivo_video.name))[1].lower()
+    caminho_entrada = caminho_temporario(extensao or ".mp4")
+    try:
+        arquivo_video.seek(0)
+        with open(caminho_entrada, "wb") as destino:
+            destino.write(arquivo_video.getbuffer())
+        with VideoFileClip(caminho_entrada) as clip:
+            clip.write_videofile(caminho_saida, codec="libx264", audio_codec="aac", logger=None)
+    finally:
+        remover_temporarios(caminho_entrada)
+
+
+def processar_video_unico(arquivo_video):
+    caminho_saida = caminho_temporario(".mp4")
+    try:
+        converter_video_para_arquivo(arquivo_video, caminho_saida)
+        with open(caminho_saida, "rb") as convertido:
+            return convertido.read()
+    finally:
+        remover_temporarios(caminho_saida)
+
 
 def processar_zip_videos(videos_carregados, senha):
     buffer_zip = io.BytesIO()
     total = len(videos_carregados)
     barra = st.progress(0)
-    status = st.empty()
-    id_lote = str(uuid.uuid4())[:8]
-    
+    nomes_usados = set()
     with pyzipper.AESZipFile(
-            buffer_zip, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES
+        buffer_zip,
+        "w",
+        compression=pyzipper.ZIP_DEFLATED,
+        encryption=pyzipper.WZ_AES,
     ) as zipf:
         zipf.setpassword(senha.encode("utf-8"))
-        for i, vid in enumerate(videos_carregados):
-            status.text(f"Convertendo vídeo {i + 1} de {total}: {vid.name}")
-            temp_in = f"vid_{id_lote}_{i}.tmp"
-            temp_out = f"vid_{id_lote}_{i}.mp4"
-            
+        for i, video in enumerate(videos_carregados):
+            st.text(f"Convertendo vídeo {i + 1} de {total}: {nome_seguro(video.name)}")
+            caminho_saida = caminho_temporario(".mp4")
             try:
-                with open(temp_in, "wb") as f:
-                    f.write(vid.getbuffer())
-                with VideoFileClip(temp_in) as clip:
-                    clip.write_videofile(
-                        temp_out,
-                        codec="libx264",
-                        audio_codec="aac",
-                        logger=None 
-                    )
-                with open(temp_out, "rb") as f:
-                    zipf.writestr(os.path.splitext(vid.name)[0] + ".mp4", f.read())
+                converter_video_para_arquivo(video, caminho_saida)
+                with open(caminho_saida, "rb") as convertido:
+                    nome = os.path.splitext(nome_seguro(video.name))[0] + ".mp4"
+                    zipf.writestr(nome_unico_zip(nome, nomes_usados), convertido.read())
             finally:
-                for arq in [temp_in, temp_out]:
-                    if os.path.exists(arq):
-                        try: os.remove(arq)
-                        except: pass
+                remover_temporarios(caminho_saida)
             barra.progress((i + 1) / total)
-    
-    status.text("✅ Todos os vídeos foram convertidos e compactados!")
+    st.text("✅ Todos os vídeos foram convertidos e compactados!")
     return buffer_zip.getvalue()
 
-# --------------------------
-# FUNÇÕES DE APOIO: QUADROS
-# --------------------------
+
 def extrair_quadros_gif(arquivo_gif, intervalo=1):
+    if intervalo < 1:
+        raise ValueError("O intervalo deve ser de pelo menos 1 quadro.")
     quadros_jpg = []
     arquivo_gif.seek(0)
     leitor = imageio.get_reader(arquivo_gif, format="gif")
-    total_quadros = leitor.get_length()
-    for idx in range(0, total_quadros, intervalo):
-        quadro = leitor.get_data(idx)
-        img = Image.fromarray(quadro).convert("RGB")
-        buffer = io.BytesIO()
-        img.save(buffer, format="JPEG", quality=100, subsampling=0)
-        quadros_jpg.append((idx, buffer.getvalue()))
+    try:
+        for idx, quadro in enumerate(leitor):
+            if idx % intervalo != 0:
+                continue
+            imagem = Image.fromarray(quadro).convert("RGB")
+            buffer = io.BytesIO()
+            imagem.save(buffer, format="JPEG", quality=100, subsampling=0)
+            imagem.close()
+            quadros_jpg.append((idx, buffer.getvalue()))
+    finally:
+        leitor.close()
     return quadros_jpg
 
+
 def extrair_quadros_video(arquivo_video, intervalo_segundos=1):
+    if intervalo_segundos < 1:
+        raise ValueError("O intervalo deve ser de pelo menos 1 segundo.")
     quadros_jpg = []
-    id_tmp = str(uuid.uuid4())[:8]
-    temp_vid = f"quadros_{id_tmp}.tmp"
+    extensao = os.path.splitext(nome_seguro(arquivo_video.name))[1].lower()
+    temp_vid = caminho_temporario(extensao or ".mp4")
     try:
-        with open(temp_vid, "wb") as f:
-            f.write(arquivo_video.getbuffer())
+        arquivo_video.seek(0)
+        with open(temp_vid, "wb") as destino:
+            destino.write(arquivo_video.getbuffer())
         with VideoFileClip(temp_vid) as clip:
-            duracao = int(clip.duration)
-            for t in range(0, duracao + 1, intervalo_segundos):
+            duracao = max(0.0, float(clip.duration or 0))
+            for t in range(0, math.ceil(duracao), intervalo_segundos):
                 quadro = clip.get_frame(t)
-                img = Image.fromarray(quadro).convert("RGB")
+                imagem = Image.fromarray(quadro).convert("RGB")
                 buffer = io.BytesIO()
-                img.save(buffer, format="JPEG", quality=100, subsampling=0)
+                imagem.save(buffer, format="JPEG", quality=100, subsampling=0)
+                imagem.close()
                 quadros_jpg.append((t, buffer.getvalue()))
     finally:
-        if os.path.exists(temp_vid):
-            os.remove(temp_vid)
+        remover_temporarios(temp_vid)
     return quadros_jpg
+
 
 def gerar_zip_quadros(quadros, senha, nome_base="quadro"):
     buffer_zip = io.BytesIO()
+    base_segura = os.path.splitext(nome_seguro(nome_base, "quadro"))[0]
     with pyzipper.AESZipFile(
-            buffer_zip, "w", compression=pyzipper.ZIP_DEFLATED, encryption=pyzipper.WZ_AES
+        buffer_zip,
+        "w",
+        compression=pyzipper.ZIP_DEFLATED,
+        encryption=pyzipper.WZ_AES,
     ) as zipf:
         zipf.setpassword(senha.encode("utf-8"))
         for idx, dados in quadros:
-            zipf.writestr(f"{nome_base}_{idx:04d}.jpg", dados)
+            zipf.writestr(f"{base_segura}_{idx:04d}.jpg", dados)
     return buffer_zip.getvalue()
 
-# --------------------------
-# INTERFACES
-# --------------------------
+
 def aba_imagens():
-    st.title("🖼️ Conversor de Imagens Ultra HD")
-    st.markdown("Conversão para **JPG** ou **PDF** mantendo dimensões originais e máxima nitidez.")
+    st.title("🖼️ Conversor de Imagens")
+    st.markdown("Envie imagens, confira o formato detectado e escolha para qual formato deseja converter.")
     arquivos = st.file_uploader(
         "Arraste suas imagens aqui",
-        type=["png", "jpg", "jpeg", "webp", "bmp", "tiff", "heic"],
+        type=FORMATOS_IMAGEM,
         accept_multiple_files=True,
-        key="upload_imagens"
+        key="upload_imagens",
     )
     if arquivos:
         qtd = len(arquivos)
+        formatos_detectados = []
+        arquivos_validos = True
+        st.markdown("**Formato identificado nos arquivos:**")
+        for arquivo in arquivos:
+            try:
+                formato_origem, numero_quadros = detectar_formato_imagem(arquivo)
+                formatos_detectados.append((formato_origem, numero_quadros))
+                st.write(f"{nome_seguro(arquivo.name)} — **{formato_origem}**")
+            except ValueError as erro:
+                arquivos_validos = False
+                formatos_detectados.append((None, 0))
+                st.error(str(erro))
+
         senha = ""
-        bloquear = False
+        bloquear = not arquivos_validos
         with st.sidebar:
-            st.header("⚙️ Configurações de Imagem")
-            formato = st.selectbox(
-                "Formato de Saída",
-                ["JPG (Individual/ZIP)", "PDF (Único Arquivo)"],
-                key="formato_saida"
+            st.header("⚙️ Conversão de Imagens")
+            formato_saida = st.selectbox(
+                "Para qual formato deseja converter?",
+                list(FORMATOS_SAIDA),
+                key="formato_saida",
             )
-            if qtd > 1 and formato == "JPG (Individual/ZIP)":
-                st.warning("🔒 Senha Obrigatória para ZIP.")
+            tipo_saida, extensao_saida = FORMATOS_SAIDA[formato_saida]
+            if any(numero_quadros > 1 for _, numero_quadros in formatos_detectados):
+                st.warning("Arquivos animados ou com várias páginas serão convertidos usando apenas o primeiro quadro/página. Se mantiver o mesmo formato, o arquivo original será preservado.")
+            if qtd > 1 and tipo_saida != "PDF":
+                st.warning("🔒 Senha obrigatória para o ZIP.")
                 senha = st.text_input("Senha do arquivo ZIP", type="password", key="senha_img")
                 if not senha:
                     st.error("Defina uma senha.")
                     bloquear = True
-            nome_sugerido = os.path.splitext(arquivos[0].name)[0] if qtd == 1 else "meu_pacote_imagens"
+            nome_sugerido = (
+                os.path.splitext(nome_seguro(arquivos[0].name))[0]
+                if qtd == 1
+                else "meu_pacote_imagens"
+            )
             nome_final = st.text_input("Nome do arquivo final", value=nome_sugerido, key="nome_img")
         if st.button("🚀 Iniciar Processamento de Imagens", disabled=bloquear, key="btn_img"):
-            with st.spinner("Processando imagens..."):
-                if formato == "PDF (Único Arquivo)":
-                    pdf_data = processar_pdf(arquivos)
-                    st.download_button("📥 Baixar PDF", pdf_data, f"{nome_final}.pdf", "application/pdf", key="dl_pdf")
-                elif qtd == 1:
-                    img_data = processar_imagem_unica(arquivos[0])
-                    st.download_button("📥 Baixar JPG", img_data, f"{nome_final}.jpg", "image/jpeg", key="dl_jpg")
-                else:
-                    zip_data = processar_zip_imagens(arquivos, senha)
-                    st.download_button("📥 Baixar ZIP Protegido", zip_data, f"{nome_final}.zip", "application/zip", key="dl_zip_img")
+            try:
+                with st.spinner("Processando imagens..."):
+                    if tipo_saida == "PDF":
+                        dados = processar_pdf(arquivos)
+                        st.download_button(
+                            "📥 Baixar PDF", dados, f"{nome_seguro(nome_final)}.pdf",
+                            "application/pdf", key="dl_pdf",
+                        )
+                    elif qtd == 1:
+                        origem, _, = formatos_detectados[0]
+                        dados = converter_imagem(arquivos[0], tipo_saida)
+                        if origem == tipo_saida:
+                            st.info("O arquivo já está nesse formato; mantive o original sem recomprimir.")
+                        st.download_button(
+                            f"📥 Baixar {formato_saida}", dados,
+                            f"{nome_seguro(nome_final)}.{extensao_saida}",
+                            "image/jpeg" if tipo_saida == "JPEG" else f"image/{extensao_saida}",
+                            key="dl_imagem_convertida",
+                        )
+                    else:
+                        dados = processar_zip_imagens(arquivos, senha, tipo_saida)
+                        st.download_button(
+                            f"📥 Baixar ZIP com arquivos {formato_saida}", dados,
+                            f"{nome_seguro(nome_final)}.zip",
+                            "application/zip", key="dl_zip_img",
+                        )
+            except (ValueError, OSError, UnidentifiedImageError) as erro:
+                st.error(str(erro))
+            except Exception as erro:
+                st.error(f"Falha ao processar as imagens: {erro}")
+
 
 def aba_videos():
     st.title("🎬 Conversor de Vídeos para MP4")
-    st.markdown("Converta vídeos (até **1 GB**) para MP4 real com alta compatibilidade.")
+    st.markdown("Converta vídeos para MP4 com vídeo H.264 e áudio AAC.")
     arquivos_vid = st.file_uploader(
         "Arraste seus vídeos aqui",
-        type=["avi", "mkv", "mov", "wmv", "flv", "webm", "mp4", "mpeg4"],
+        type=EXTENSOES_VIDEO,
         accept_multiple_files=True,
-        key="upload_videos"
+        key="upload_videos",
     )
     if arquivos_vid:
         qtd = len(arquivos_vid)
@@ -256,39 +422,47 @@ def aba_videos():
         with st.sidebar:
             st.header("⚙️ Configurações de Vídeo")
             if qtd > 1:
-                st.warning("🔒 Senha Obrigatória para ZIP de vídeos.")
+                st.warning("🔒 Senha obrigatória para o ZIP de vídeos.")
                 senha_vid = st.text_input("Senha para o ZIP de vídeos", type="password", key="senha_vid")
                 if not senha_vid:
                     st.error("Defina uma senha.")
                     bloquear_vid = True
-            nome_sugerido = os.path.splitext(arquivos_vid[0].name)[0] if qtd == 1 else "meu_pacote_videos"
+            nome_sugerido = (
+                os.path.splitext(nome_seguro(arquivos_vid[0].name))[0]
+                if qtd == 1
+                else "meu_pacote_videos"
+            )
             nome_final_vid = st.text_input("Nome do arquivo final", value=nome_sugerido, key="nome_vid")
         if st.button("🚀 Iniciar Conversão de Vídeos", disabled=bloquear_vid, key="btn_vid"):
-            with st.spinner("Processando vídeos... Arquivos grandes podem levar tempo."):
-                try:
+            try:
+                with st.spinner("Processando vídeos... Arquivos grandes podem levar tempo."):
                     if qtd == 1:
-                        vid_data = processar_video_unico(arquivos_vid[0])
+                        dados = processar_video_unico(arquivos_vid[0])
                         st.success("✅ Conversão concluída!")
                         st.download_button(
-                            "📥 Baixar MP4", vid_data,
-                            f"{nome_final_vid}.mp4", "video/mp4", key="dl_mp4"
+                            "📥 Baixar MP4", dados, f"{nome_seguro(nome_final_vid)}.mp4",
+                            "video/mp4", key="dl_mp4",
                         )
                     else:
-                        zip_vid_data = processar_zip_videos(arquivos_vid, senha_vid)
+                        dados = processar_zip_videos(arquivos_vid, senha_vid)
                         st.download_button(
-                            "📥 Baixar ZIP de Vídeos", zip_vid_data,
-                            f"{nome_final_vid}.zip", "application/zip", key="dl_zip_vid"
+                            "📥 Baixar ZIP de Vídeos", dados, f"{nome_seguro(nome_final_vid)}.zip",
+                            "application/zip", key="dl_zip_vid",
                         )
-                except Exception as e:
-                    st.error(f"❌ Erro: {str(e)}")
-                    st.info("💡 Dica: tente reduzir o tamanho do arquivo ou use formato mais comum.")
+            except Exception as erro:
+                st.error(f"❌ Falha ao converter os vídeos: {erro}")
+
 
 def aba_quadros():
     st.title("📸 Extrair Quadros para JPG")
-    st.markdown("Transforme **GIFs** ou **vídeos** em imagens JPG de alta qualidade.")
-    tipo_arquivo = st.radio("Tipo de Arquivo", ["GIF (.gif)", "Vídeo (.mp4, .avi, .mkv, ...)"], key="tipo_quadro")
-    ext = ["gif"] if "GIF" in tipo_arquivo else ["mp4", "avi", "mkv", "mov", "wmv", "flv", "webm"]
-    arquivo = st.file_uploader("Faça o upload", type=ext, accept_multiple_files=False, key="upload_quadros")
+    st.markdown("Transforme GIFs ou vídeos em imagens JPG.")
+    tipo_arquivo = st.radio(
+        "Tipo de Arquivo", ["GIF (.gif)", "Vídeo (.mp4, .avi, .mkv, ...)"], key="tipo_quadro"
+    )
+    extensoes = ["gif"] if "GIF" in tipo_arquivo else EXTENSOES_VIDEO
+    arquivo = st.file_uploader(
+        "Faça o upload", type=extensoes, accept_multiple_files=False, key="upload_quadros"
+    )
     if arquivo:
         with st.sidebar:
             st.header("⚙️ Configurações de Extração")
@@ -296,59 +470,67 @@ def aba_quadros():
                 intervalo = st.slider("Extrair a cada quantos quadros?", 1, 10, 1, key="intervalo_gif")
             else:
                 intervalo = st.slider("Extrair a cada quantos segundos?", 1, 30, 1, key="intervalo_vid")
-            modo = st.radio("Modo de Download", ["Último quadro apenas", "Todos os quadros em ZIP"], key="modo_quadro")
+            modo = st.radio(
+                "Modo de Download", ["Último quadro apenas", "Todos os quadros em ZIP"], key="modo_quadro"
+            )
             senha_quadros = ""
             bloquear_q = False
             if modo == "Todos os quadros em ZIP":
-                st.warning("🔒 Senha obrigatória para ZIP.")
+                st.warning("🔒 Senha obrigatória para o ZIP.")
                 senha_quadros = st.text_input("Senha do ZIP", type="password", key="senha_q")
                 if not senha_quadros:
                     st.error("Defina uma senha.")
                     bloquear_q = True
-            nome_base = st.text_input("Nome base dos arquivos", value=os.path.splitext(arquivo.name)[0], key="nome_quadro")
+            nome_base = st.text_input(
+                "Nome base dos arquivos",
+                value=os.path.splitext(nome_seguro(arquivo.name))[0],
+                key="nome_quadro",
+            )
         if st.button("🚀 Extrair Quadros", disabled=bloquear_q, key="btn_quadro"):
-            with st.spinner("Extraindo quadros..."):
-                try:
+            try:
+                with st.spinner("Extraindo quadros..."):
                     if "GIF" in tipo_arquivo:
                         quadros = extrair_quadros_gif(arquivo, intervalo)
                     else:
                         quadros = extrair_quadros_video(arquivo, intervalo)
-                    if not quadros:
-                        st.warning("Nenhum quadro encontrado.")
-                        return
-                    st.success(f"✅ {len(quadros)} quadro(s) extraído(s)!")
-                    if modo == "Último quadro apenas":
-                        idx, dados = quadros[-1]
-                        st.download_button(
-                            "📥 Baixar Último Quadro (JPG)",
-                            dados, f"{nome_base}_quadro_{idx}.jpg", "image/jpeg", key="dl_quadro"
-                        )
-                    else:
-                        zip_dados = gerar_zip_quadros(quadros, senha_quadros, nome_base)
-                        st.download_button(
-                            "📥 Baixar ZIP com Todos os Quadros",
-                            zip_dados, f"{nome_base}_quadros.zip", "application/zip", key="dl_zip_quadro"
-                        )
-                except Exception as e:
-                    st.error(f"❌ Erro no processamento: {str(e)}")
+                if not quadros:
+                    st.warning("Nenhum quadro foi encontrado.")
+                    return
+                st.success(f"✅ {len(quadros)} quadro(s) extraído(s)!")
+                base_segura = os.path.splitext(nome_seguro(nome_base, "quadro"))[0]
+                if modo == "Último quadro apenas":
+                    idx, dados = quadros[-1]
+                    st.download_button(
+                        "📥 Baixar Último Quadro (JPG)", dados,
+                        f"{base_segura}_quadro_{idx}.jpg", "image/jpeg", key="dl_quadro",
+                    )
+                else:
+                    dados = gerar_zip_quadros(quadros, senha_quadros, base_segura)
+                    st.download_button(
+                        "📥 Baixar ZIP com Todos os Quadros", dados,
+                        f"{base_segura}_quadros.zip", "application/zip", key="dl_zip_quadro",
+                    )
+            except Exception as erro:
+                st.error(f"❌ Erro no processamento: {erro}")
 
-# --------------------------
-# MENU PRINCIPAL
-# --------------------------
-st.sidebar.title("🛠️ Menu Pro")
-escolha = st.sidebar.radio(
-    "Escolha a Ferramenta:",
-    ["Imagens Ultra HD", "Vídeos para MP4", "Extrair Quadros para JPG"],
-    key="menu_principal"
+
+st.title("🛠️ Check Extensions Pro")
+aba_imagens_ui, aba_videos_ui, aba_quadros_ui = st.tabs(
+    ["🖼️ Imagens", "🎬 Vídeos para MP4", "📸 Extrair Quadros"],
+    on_change="rerun",
+    key="ferramenta_ativa",
 )
 
-if escolha == "Imagens Ultra HD":
-    aba_imagens()
-elif escolha == "Vídeos para MP4":
-    aba_videos()
-else:
-    aba_quadros()
+if aba_imagens_ui.open:
+    with aba_imagens_ui:
+        aba_imagens()
+if aba_videos_ui.open:
+    with aba_videos_ui:
+        aba_videos()
+if aba_quadros_ui.open:
+    with aba_quadros_ui:
+        aba_quadros()
 
 st.sidebar.divider()
-st.sidebar.caption("Foco em Qualidade e Segurança.")
-st.sidebar.caption("Desenvolvido por [Wendermessias](https://github.com/wendermessias)")
+st.sidebar.caption("Foco em qualidade e processamento local à sessão do aplicativo.")
+exibir_assinatura()
