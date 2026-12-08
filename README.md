@@ -40,4 +40,4 @@ O limite padrão do Streamlit é de 200 MB por arquivo. Para alterá-lo, ajuste 
 - HEIC não é oferecido porque não há decodificador HEIC configurado neste projeto.
 - Vídeos podem precisar de bastante memória, espaço temporário e tempo de processamento. Arquivos muito grandes podem exceder os recursos do ambiente.
 
-Assinatura visual usada no aplicativo: `assinatura padrao/assinatura-messias-dev.svg`.
+Assinatura visual usada no rodapé da área principal: `assinatura padrao/assinatura-messias-dev.svg` (sem painel de fundo).

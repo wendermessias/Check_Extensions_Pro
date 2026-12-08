@@ -40,22 +40,22 @@ def nome_seguro(nome, fallback="arquivo"):
 
 def exibir_assinatura():
     if not ARQUIVO_ASSINATURA.is_file():
-        st.sidebar.caption("Assinatura visual não encontrada.")
+        st.caption("Assinatura visual não encontrada.")
         return
 
     assinatura = base64.b64encode(ARQUIVO_ASSINATURA.read_bytes()).decode("ascii")
-    st.sidebar.markdown(
+    st.markdown(
         f"""
-        <div style="padding: 0.8rem 0 0.4rem; text-align: center;">
+        <div style="width: 100%; margin: 2rem auto 1.25rem; padding: 0.75rem 0; text-align: center;">
           <img
             src="data:image/svg+xml;base64,{assinatura}"
             alt="Assinatura Messias.Dev"
-            style="display: block; width: 100%; max-width: 250px; height: auto; margin: 0 auto;"
+            style="display: block; width: min(100%, 360px); height: auto; margin: 0 auto;"
           >
-          <p style="margin: 0.4rem 0 0.2rem; color: var(--text-color); font-size: 0.85rem;">
+          <p style="margin: 0.4rem 0 0.2rem; color: var(--text-color); font-size: 0.9rem;">
             Código, proteção e confiança.
           </p>
-          <a href="mailto:wendermessias.dev@gmail.com" style="color: #ffad0a; font-size: 0.85rem;">
+          <a href="mailto:wendermessias.dev@gmail.com" style="color: #ffad0a; font-size: 0.9rem;">
             wendermessias.dev@gmail.com
           </a>
         </div>
