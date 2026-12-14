@@ -12,7 +12,6 @@ import streamlit as st
 from moviepy.video.io.VideoFileClip import VideoFileClip
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-
 st.set_page_config(page_title="Multi-Tool Pro Ultra", page_icon="🛠️", layout="wide")
 
 DIR_TEMP = tempfile.gettempdir()
@@ -20,7 +19,8 @@ PASTA_PROJETO = Path(__file__).resolve().parent
 ARQUIVO_ASSINATURA = PASTA_PROJETO / "assinatura padrao" / "assinatura-messias-dev.svg"
 FORMATOS_IMAGEM = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"]
 FORMATOS_SAIDA = {
-    "JPG / JPEG": ("JPEG", "jpg"),
+    "JPG": ("JPEG", "jpg"),
+    "JPEG": ("JPEG", "jpeg"),
     "PNG": ("PNG", "png"),
     "WebP": ("WEBP", "webp"),
     "BMP": ("BMP", "bmp"),
@@ -82,6 +82,19 @@ def caminho_temporario(sufixo):
     )
     arquivo.close()
     return arquivo.name
+
+
+def carregar_renomeador_imagens():
+    pasta_web = PASTA_PROJETO / "web"
+    pagina = (pasta_web / "renomear-imagens.html").read_text(encoding="utf-8")
+    estilos = (pasta_web / "renomear-imagens.css").read_text(encoding="utf-8")
+    javascript = (pasta_web / "renomear-imagens.js").read_text(encoding="utf-8")
+    biblioteca_zip = (pasta_web / "vendor" / "zip.min.js").read_text(encoding="utf-8")
+    return (
+        pagina.replace("/*__RENOMEADOR_CSS__*/", estilos)
+        .replace("/*__ZIPJS__*/", biblioteca_zip)
+        .replace("/*__RENOMEADOR_JS__*/", javascript)
+    )
 
 
 def remover_temporarios(*caminhos):
@@ -166,7 +179,7 @@ def detectar_formato_imagem(arquivo):
     return formato, quadros
 
 
-def processar_zip_imagens(arquivos_carregados, senha, formato_saida):
+def processar_zip_imagens(arquivos_carregados, senha, formato_saida, extensao_saida):
     buffer_zip = io.BytesIO()
     total = len(arquivos_carregados)
     barra = st.progress(0)
@@ -181,7 +194,7 @@ def processar_zip_imagens(arquivos_carregados, senha, formato_saida):
         zipf.setpassword(senha.encode("utf-8"))
         for i, arquivo in enumerate(arquivos_carregados):
             dados_imagem = converter_imagem(arquivo, formato_saida)
-            base = os.path.splitext(nome_seguro(arquivo.name))[0] + f".{FORMATOS_SAIDA[formato_saida][1]}"
+            base = os.path.splitext(nome_seguro(arquivo.name))[0] + f".{extensao_saida}"
             zipf.writestr(nome_unico_zip(base, nomes_usados), dados_imagem)
             processadas += 1
             barra.progress((i + 1) / total)
@@ -338,7 +351,7 @@ def aba_imagens():
         qtd = len(arquivos)
         formatos_detectados = []
         arquivos_validos = True
-        st.markdown("**Formato identificado nos arquivos:**")
+        st.markdown("**Formato de origem detectado nos arquivos:**")
         for arquivo in arquivos:
             try:
                 formato_origem, numero_quadros = detectar_formato_imagem(arquivo)
@@ -354,7 +367,7 @@ def aba_imagens():
         with st.sidebar:
             st.header("⚙️ Conversão de Imagens")
             formato_saida = st.selectbox(
-                "Para qual formato deseja converter?",
+                "Formato de saída — converter para:",
                 list(FORMATOS_SAIDA),
                 key="formato_saida",
             )
@@ -373,6 +386,15 @@ def aba_imagens():
                 else "meu_pacote_imagens"
             )
             nome_final = st.text_input("Nome do arquivo final", value=nome_sugerido, key="nome_img")
+        formatos_origem = sorted(
+            {formato for formato, _ in formatos_detectados if formato}
+        )
+        if formatos_origem:
+            origem_resumida = ", ".join(formatos_origem)
+            st.info(
+                f"**Formato de origem:** {origem_resumida}  \n"
+                f"**Formato de saída:** {formato_saida}"
+            )
         if st.button("🚀 Iniciar Processamento de Imagens", disabled=bloquear, key="btn_img"):
             try:
                 with st.spinner("Processando imagens..."):
@@ -394,7 +416,7 @@ def aba_imagens():
                             key="dl_imagem_convertida",
                         )
                     else:
-                        dados = processar_zip_imagens(arquivos, senha, tipo_saida)
+                        dados = processar_zip_imagens(arquivos, senha, tipo_saida, extensao_saida)
                         st.download_button(
                             f"📥 Baixar ZIP com arquivos {formato_saida}", dados,
                             f"{nome_seguro(nome_final)}.zip",
@@ -404,6 +426,10 @@ def aba_imagens():
                 st.error(str(erro))
             except Exception as erro:
                 st.error(f"Falha ao processar as imagens: {erro}")
+
+
+def aba_renomear_imagens():
+    st.components.v1.html(carregar_renomeador_imagens(), height=780, scrolling=True)
 
 
 def aba_videos():
@@ -515,8 +541,8 @@ def aba_quadros():
 
 
 st.title("🛠️ Check Extensions Pro")
-aba_imagens_ui, aba_videos_ui, aba_quadros_ui = st.tabs(
-    ["🖼️ Imagens", "🎬 Vídeos para MP4", "📸 Extrair Quadros"],
+aba_imagens_ui, aba_renomear_ui, aba_videos_ui, aba_quadros_ui = st.tabs(
+    ["🖼️ Imagens", "🏷️ Renomear Imagens", "🎬 Vídeos para MP4", "📸 Extrair Quadros"],
     on_change="rerun",
     key="ferramenta_ativa",
 )
@@ -524,6 +550,9 @@ aba_imagens_ui, aba_videos_ui, aba_quadros_ui = st.tabs(
 if aba_imagens_ui.open:
     with aba_imagens_ui:
         aba_imagens()
+if aba_renomear_ui.open:
+    with aba_renomear_ui:
+        aba_renomear_imagens()
 if aba_videos_ui.open:
     with aba_videos_ui:
         aba_videos()

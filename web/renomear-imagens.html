@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      /*__RENOMEADOR_CSS__*/
+    </style>
+  </head>
+  <body>
+    <main class="renamer" aria-labelledby="renamer-title">
+      <header class="renamer-heading">
+        <span class="eyebrow">PROCESSAMENTO NO NAVEGADOR</span>
+        <h1 id="renamer-title">🏷️ Renomeação em Massa de Imagens</h1>
+        <p>
+          Escolha várias imagens, confira os nomes e baixe um ZIP protegido. Os
+          arquivos permanecem no seu navegador.
+        </p>
+      </header>
+
+      <section class="upload-panel" aria-label="Seleção de imagens">
+        <input
+          id="image-files"
+          type="file"
+          accept=".png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.gif"
+          multiple
+          hidden
+        />
+        <button class="secondary-button" id="choose-files" type="button">
+          Procurar imagens
+        </button>
+        <span id="selection-count" class="selection-count" aria-live="polite"
+          >Nenhuma imagem selecionada</span
+        >
+        <button class="text-button" id="clear-files" type="button" disabled>
+          Limpar seleção
+        </button>
+      </section>
+
+      <section class="settings-grid" aria-label="Opções de renomeação">
+        <label class="field">
+          <span>Nome base</span>
+          <input
+            id="base-name"
+            type="text"
+            value="print...01"
+            autocomplete="off"
+            maxlength="100"
+          />
+        </label>
+        <p class="numbering-note">Numeração fixa com 3 dígitos: 001, 002, 003…</p>
+        <label class="field password-field">
+          <span>Senha para o ZIP AES-256</span>
+          <input
+            id="zip-password"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Digite uma senha para proteger o ZIP"
+          />
+        </label>
+      </section>
+
+      <p class="privacy-note">
+        <span aria-hidden="true">🔒</span> As imagens e os nomes são processados
+        aqui no navegador. Nenhum arquivo é enviado ao Streamlit.
+      </p>
+
+      <section class="preview-section" aria-labelledby="preview-title">
+        <div class="preview-heading">
+          <h2 id="preview-title">Prévia dos nomes</h2>
+          <span id="preview-summary" class="preview-summary"
+            >Selecione imagens para ver a prévia</span
+          >
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Nome antigo</th>
+                <th scope="col">Novo nome</th>
+              </tr>
+            </thead>
+            <tbody id="preview-rows">
+              <tr class="empty-row">
+                <td colspan="2">Os nomes dos arquivos aparecerão aqui.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button class="primary-button" id="create-zip" type="button" disabled>
+          🔐 Criar ZIP renomeado
+        </button>
+      </div>
+      <p
+        id="status-message"
+        class="status-message"
+        role="status"
+        aria-live="polite"
+      ></p>
+      <p class="compatibility-note">
+        Para abrir um ZIP AES, use um programa compatível, como 7-Zip ou WinRAR.
+      </p>
+    </main>
+    <script>
+      /*__ZIPJS__*/
+    </script>
+    <script>
+      /*__RENOMEADOR_JS__*/
+    </script>
+  </body>
+</html>

@@ -8,10 +8,11 @@ Aplicativo Streamlit para conversão de imagens, criação de PDF, conversão de
 - Converte PNG, JPG/JPEG, WebP, BMP, TIFF e GIF; arquivos que já estão no formato de destino são preservados sem recompressão.
 - Em lotes, entrega um ZIP protegido por senha com todos os arquivos no formato escolhido.
 - Reúne várias imagens em um PDF, corrigindo a orientação indicada pelos metadados EXIF.
-- Cria ZIPs AES criptografados para lotes de imagens, vídeos ou quadros. A senha é necessária para esses lotes.
+- Renomeia várias imagens no próprio navegador, mostra a prévia dos nomes com sequência fixa de três dígitos e preserva a extensão original; os arquivos não são enviados ao Streamlit e o lote é baixado em ZIP AES-256 protegido por senha.
+- Cria ZIPs AES criptografados para lotes de conversão de imagens, vídeos ou quadros processados no servidor. A senha é necessária para esses lotes.
 - Converte vídeos para MP4 com vídeo H.264 e áudio AAC.
 - Extrai quadros de GIFs por intervalo de quadros e de vídeos por intervalo de segundos.
-- Remove os arquivos temporários de vídeo ao final do processamento normal. Os arquivos enviados ficam disponíveis na memória da sessão do Streamlit; vídeos também são escritos temporariamente no diretório temporário do sistema durante a conversão.
+- A aba de renomeação usa `web/vendor/zip.min.js` (zip.js 2.8.15) localmente no navegador. As outras ferramentas recebem seus arquivos na memória da sessão do Streamlit; vídeos também são escritos temporariamente no diretório temporário do sistema durante a conversão. Os arquivos temporários de vídeo são removidos ao final do processamento normal.
 
 ## Requisitos
 
