@@ -13,6 +13,19 @@ from moviepy.video.io.VideoFileClip import VideoFileClip
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 st.set_page_config(page_title="Multi-Tool Pro Ultra", page_icon="🛠️", layout="wide")
+st.markdown(
+    """
+    <style>
+      div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+        color: #ce79ff !important;
+      }
+      div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+        background-color: #ad4af3 !important;
+      }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 DIR_TEMP = tempfile.gettempdir()
 PASTA_PROJETO = Path(__file__).resolve().parent
@@ -392,8 +405,8 @@ def aba_imagens():
         if formatos_origem:
             origem_resumida = ", ".join(formatos_origem)
             st.info(
-                f"**Formato de origem:** {origem_resumida}  \n"
-                f"**Formato de saída:** {formato_saida}"
+                f"Formato de origem: {origem_resumida}\n"
+                f"Formato de saída: {formato_saida}"
             )
         if st.button("🚀 Iniciar Processamento de Imagens", disabled=bloquear, key="btn_img"):
             try:
@@ -408,7 +421,9 @@ def aba_imagens():
                         origem, _, = formatos_detectados[0]
                         dados = converter_imagem(arquivos[0], tipo_saida)
                         if origem == tipo_saida:
-                            st.info("O arquivo já está nesse formato; mantive o original sem recomprimir.")
+                            st.info(
+                                "O arquivo já está nesse formato; mantive o original sem recomprimir."
+                            )
                         st.download_button(
                             f"📥 Baixar {formato_saida}", dados,
                             f"{nome_seguro(nome_final)}.{extensao_saida}",
